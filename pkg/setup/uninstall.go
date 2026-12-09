@@ -32,6 +32,9 @@ func looksInstalled(path string) bool {
 	if exists(EnvPath(path)) {
 		return true
 	}
+	if doc, err := readJSONObject(agyHooksPath(path)); err == nil && removeAgyHooks(doc) > 0 {
+		return true
+	}
 	for _, f := range []string{"settings.json", "hooks.json"} {
 		doc, err := readJSONObject(filepath.Join(path, f))
 		if err != nil {
@@ -47,7 +50,7 @@ func looksInstalled(path string) bool {
 }
 
 // uninstallHomes lists every saved home (even with its folder gone), plus
-// ~/.claude and ~/.codex when they look installed.
+// ~/.claude, ~/.codex and ~/.gemini when they look installed.
 func uninstallHomes(userHome string, st *State) []unHome {
 	var homes []unHome
 	have := map[string]bool{}
@@ -61,7 +64,7 @@ func uninstallHomes(userHome string, st *State) []unHome {
 	for _, h := range st.Homes {
 		add(h.Path, h.Type)
 	}
-	for _, std := range []struct{ dir, typ string }{{".claude", TypeClaude}, {".codex", TypeCodex}} {
+	for _, std := range standardHomes {
 		if p := filepath.Join(userHome, std.dir); exists(p) && looksInstalled(p) {
 			add(p, std.typ)
 		}
@@ -112,6 +115,10 @@ func (u *uninstaller) removeAway(path string) error {
 }
 
 func (u *uninstaller) hooks(h Home) {
+	if h.Type == TypeAgy {
+		u.agyHooks(h)
+		return
+	}
 	name := "settings.json"
 	if h.Type == TypeCodex {
 		name = "hooks.json"
@@ -153,7 +160,7 @@ func (u *uninstaller) skill(h Home) {
 		u.fail("skill", err)
 		return
 	}
-	dir := filepath.Join(h.Path, "skills", "slack-agent-chat")
+	dir := SkillDir(h.Path, h.Type)
 	for n := range files {
 		p := filepath.Join(dir, n)
 		if !exists(p) {
@@ -170,10 +177,55 @@ func (u *uninstaller) skill(h Home) {
 	}
 }
 
+// agyHooks removes setup's hooks.json group from the agy home.
+func (u *uninstaller) agyHooks(h Home) {
+	path := agyHooksPath(h.Path)
+	doc, err := readJSONObject(path)
+	if err != nil {
+		u.fail("hooks", err)
+		return
+	}
+	n := removeAgyHooks(doc)
+	if n == 0 {
+		return
+	}
+	if _, err := writeJSONObject(path, doc, u.o.Now()); err != nil {
+		u.fail("hooks", err)
+		return
+	}
+	u.removed(fmt.Sprintf("%d slack-mcp-server hook(s) from %s", n, path))
+}
+
+// agyPermissions removes setup's allow rules from agy's settings.json.
+func (u *uninstaller) agyPermissions(h Home) {
+	path := agySettingsPath(h.Path)
+	if !exists(path) {
+		return
+	}
+	doc, err := readJSONObject(path)
+	if err != nil {
+		u.fail("permissions", err)
+		return
+	}
+	changed, err := setAgyPermissions(doc, path, nil)
+	if err != nil {
+		u.fail("permissions", err)
+		return
+	}
+	if !changed {
+		return
+	}
+	if _, err := writeJSONObject(path, doc, u.o.Now()); err != nil {
+		u.fail("permissions", err)
+		return
+	}
+	u.removed("the Slack chat and MCP permission rules from " + path)
+}
+
 func (u *uninstaller) mcp(h unHome) {
 	name, rm := mcpRemoveArgs(h.Type)
 	env := mcpEnv(h.Type, h.Path, u.o.UserHome)
-	defaultClaude := h.Type == TypeClaude && env[0] == "CLAUDE_CONFIG_DIR"
+	defaultClaude := h.Type == TypeClaude && len(env) > 0 && env[0] == "CLAUDE_CONFIG_DIR"
 	if h.missing && !defaultClaude {
 		u.note("MCP registration: skipped (folder missing); if %s still lists \"slack\", run: %s", name, manualCommand(env, name, rm))
 		return
@@ -370,6 +422,9 @@ func (u *uninstaller) uninstallHome(h unHome) error {
 		if h.Type == TypeCodex {
 			u.rule(h.Home)
 			u.config(h.Home)
+		}
+		if h.Type == TypeAgy {
+			u.agyPermissions(h.Home)
 		}
 		u.env(h.Home)
 	}

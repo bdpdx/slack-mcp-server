@@ -12,7 +12,8 @@ import (
 // home's directory without its leading dot (~/.codex-test →
 // start-codex-test, ~/.claude-b → start-claude-b). It runs the home's agent
 // against a repo directory: Codex through the home's app-server, Claude
-// Code with CLAUDE_CONFIG_DIR set to the home.
+// Code with CLAUDE_CONFIG_DIR set to the home. agy's one home, ~/.gemini,
+// gets start-agy; agy reads that home on its own.
 
 const codexStartTemplate = `#!/bin/bash
 # Start Codex for the agent home HOME_VALUE (written by slack-mcp-server setup).
@@ -148,16 +149,77 @@ eval "default_args=($CLAUDE_ARGS)"
 exec claude ${default_args[@]+"${default_args[@]}"} ${args[@]+"${args[@]}"}
 `
 
+const agyStartTemplate = `#!/bin/bash
+# Start agy (Antigravity CLI) for the agent home HOME_VALUE (written by slack-mcp-server setup).
+#
+# Usage: SCRIPT_NAME [--repo-root <dir>] [agy arguments...]
+#   --repo-root overrides REPO_ROOT below; with neither, the current directory is used.
+#   Everything else, including all of agy's own options, is passed to
+#   agy ("--" ends these options).
+#
+# Set REPO_ROOT below to give this agent a default repo directory. Set AGY_ARGS
+# below to arguments agy should get on every start, written as you would type
+# them, quotes included: AGY_ARGS='--model pro --effort high'. They come before
+# any arguments given here. Re-running ./install.sh keeps the values you set.
+set -euo pipefail
+
+export REPO_ROOT=REPO_ROOT_VALUE
+AGY_ARGS=DEFAULT_ARGS_VALUE
+
+me="$(basename "$0")"
+args=()
+while [ $# -gt 0 ]; do
+	case "$1" in
+		--repo-root)
+			if [ $# -lt 2 ]; then
+				echo "$me: $1 needs a directory" >&2
+				exit 2
+			fi
+			REPO_ROOT="$2"
+			shift 2
+			;;
+		--)
+			shift
+			args+=("$@")
+			break
+			;;
+		*)
+			args+=("$1")
+			shift
+			;;
+	esac
+done
+
+case "$REPO_ROOT" in
+	"~"/*) REPO_ROOT="$HOME/${REPO_ROOT#\~/}" ;;
+esac
+if [ -z "$REPO_ROOT" ]; then
+	REPO_ROOT="$PWD"
+fi
+if [ ! -d "$REPO_ROOT" ]; then
+	echo "$me: repo root $REPO_ROOT is not a directory" >&2
+	exit 1
+fi
+export REPO_ROOT
+
+cd "$REPO_ROOT"
+eval "default_args=($AGY_ARGS)"
+exec agy ${default_args[@]+"${default_args[@]}"} ${args[@]+"${args[@]}"}
+`
+
 // repoRootLine finds the script's REPO_ROOT, or the PROJECT_ROOT of a
 // script written before the rename, so the value carries over.
 var repoRootLine = regexp.MustCompile(`(?m)^export (?:REPO_ROOT|PROJECT_ROOT)=(.*)$`)
 
-// defaultArgsLine finds the script's CLAUDE_ARGS or CODEX_ARGS value: one shell
-// word, whose quoted parts may span lines.
-var defaultArgsLine = regexp.MustCompile(`(?m)^(?:CLAUDE|CODEX)_ARGS=((?:'[^']*'|"(?:[^"\\]|\\.)*"|\\.|[^\s#'"\\])*)`)
+// defaultArgsLine finds the script's CLAUDE_ARGS, CODEX_ARGS or AGY_ARGS value:
+// one shell word, whose quoted parts may span lines.
+var defaultArgsLine = regexp.MustCompile(`(?m)^(?:CLAUDE|CODEX|AGY)_ARGS=((?:'[^']*'|"(?:[^"\\]|\\.)*"|\\.|[^\s#'"\\])*)`)
 
 // startScriptName is the start script's file name for a home.
 func startScriptName(home string) string {
+	if filepath.Base(home) == agyDir {
+		return "start-agy"
+	}
 	return "start-" + strings.TrimPrefix(filepath.Base(home), ".")
 }
 
@@ -170,8 +232,11 @@ func startScriptName(home string) string {
 // ~/.claude.json.
 func renderStartScript(typ, home, userHome, repoRoot, defaultArgs string) []byte {
 	tmpl := codexStartTemplate
-	if typ == TypeClaude {
+	switch typ {
+	case TypeClaude:
 		tmpl = claudeStartTemplate
+	case TypeAgy:
+		tmpl = agyStartTemplate
 	}
 	configLine := "export CLAUDE_CONFIG_DIR=HOME_QUOTED"
 	if filepath.Clean(home) == filepath.Join(userHome, ".claude") {

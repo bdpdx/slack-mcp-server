@@ -133,6 +133,25 @@ func chooseHomes(o Options, st *State) ([]Home, error) {
 }
 
 func addHome(o Options, homes []Home) (Home, error) {
+	for {
+		h, err := askNewHome(o, homes)
+		if err != nil || agyHomeOK(o, h) {
+			return h, err
+		}
+	}
+}
+
+// agyHomeOK tells the user when an agy home is not ~/.gemini, the only
+// home agy reads.
+func agyHomeOK(o Options, h Home) bool {
+	if h.Type != TypeAgy || filepath.Clean(h.Path) == AgyHome(o.UserHome) {
+		return true
+	}
+	o.P.Say("agy always uses %s; it has no setting for another home. Add %s for agy.", AgyHome(o.UserHome), AgyHome(o.UserHome))
+	return false
+}
+
+func askNewHome(o Options, homes []Home) (Home, error) {
 	var path string
 	for path == "" {
 		raw, err := o.P.Ask("Path of the home", "")
@@ -164,11 +183,11 @@ func addHome(o Options, homes []Home) (Home, error) {
 	}
 	typ := DetectType(path)
 	if typ == "" {
-		i, err := o.P.Choose("Which agent uses this home?", []string{"Claude", "Codex"}, 0)
+		i, err := o.P.Choose("Which agent uses this home?", []string{"Claude", "Codex", "agy (Antigravity CLI)"}, 0)
 		if err != nil {
 			return Home{}, err
 		}
-		typ = []string{TypeClaude, TypeCodex}[i]
+		typ = []string{TypeClaude, TypeCodex, TypeAgy}[i]
 	}
 	return Home{Path: path, Type: typ, HasEnv: exists(EnvPath(path))}, nil
 }
@@ -210,12 +229,16 @@ func editHome(o Options, st *State, homes []Home, remove bool) ([]Home, error) {
 			}
 		}
 	}
-	dropState(st, old.Path)
 	typ := DetectType(path)
 	if typ == "" {
 		typ = old.Type
 	}
-	homes[i] = Home{Path: path, Type: typ, HasEnv: exists(EnvPath(path))}
+	h := Home{Path: path, Type: typ, HasEnv: exists(EnvPath(path))}
+	if !agyHomeOK(o, h) {
+		return homes, nil
+	}
+	dropState(st, old.Path)
+	homes[i] = h
 	return homes, nil
 }
 
@@ -344,9 +367,12 @@ func (e *stepError) Unwrap() error { return e.err }
 func installHome(o Options, h Home, root *string) (Result, error) {
 	var res Result
 	var err error
-	if h.Type == TypeCodex {
+	switch h.Type {
+	case TypeCodex:
 		res, err = InstallCodex(h.Path, o.UserHome, o.Bin, o.R, o.P, o.Now())
-	} else {
+	case TypeAgy:
+		res, err = InstallAgy(h.Path, o.UserHome, o.Bin, o.R, o.Now())
+	default:
 		res, err = InstallClaude(h.Path, o.UserHome, o.Bin, o.R, o.Now())
 	}
 	if err != nil {
@@ -360,8 +386,11 @@ func installHome(o Options, h Home, root *string) (Result, error) {
 		res.Changed = append(res.Changed, script)
 	}
 	agent, extra := "Claude Code", ""
-	if h.Type == TypeCodex {
+	switch h.Type {
+	case TypeCodex:
 		agent, extra = "Codex", "; -m daybreak picks gpt-daybreak-blue-latest"
+	case TypeAgy:
+		agent = "agy"
 	}
 	where := "run from your repo directory (or pass --repo-root <dir>, or set REPO_ROOT in the script)"
 	if raw, _ := currentRepoRoot(script); displayRepoRoot(raw) != "" {
@@ -916,7 +945,8 @@ func printSummary(w io.Writer, bin string, results []Result, aborted bool) {
 
 // sessionFiles are the files in a home that agent sessions read when they
 // start: hooks and MCP settings.
-var sessionFiles = []string{"settings.json", "hooks.json", "config.toml", "rules/default.rules"}
+var sessionFiles = []string{"settings.json", "hooks.json", "config.toml", "rules/default.rules",
+	"config/hooks.json", "config/mcp_config.json", "antigravity-cli/settings.json"}
 
 // snapshotSessionFiles reads home's session files (nil for a missing one).
 func snapshotSessionFiles(home string) map[string][]byte {

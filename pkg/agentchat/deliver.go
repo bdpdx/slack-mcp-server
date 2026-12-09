@@ -18,7 +18,7 @@ type Deliverer interface {
 	Alive(ctx context.Context, sub *Subscription) (bool, error)
 }
 
-// HostDeliverer delivers to real Codex and Claude Code sessions.
+// HostDeliverer delivers to real Codex, Claude Code and agy sessions.
 type HostDeliverer struct {
 	CodexSocket string
 }
@@ -35,6 +35,8 @@ func (d *HostDeliverer) Deliver(ctx context.Context, sub *Subscription, clientMs
 		return "inbox", DeliverClaude(ctx, sub.Socket, sub.Token, text)
 	case KindCodex:
 		return DeliverCodex(ctx, d.CodexSocket, sub.ThreadID, clientMsgID, text)
+	case KindAgy:
+		return "agentapi", DeliverAgy(ctx, sub, text)
 	}
 	return "", fmt.Errorf("unknown subscription kind %q", sub.Kind)
 }
@@ -51,6 +53,8 @@ func (d *HostDeliverer) Alive(ctx context.Context, sub *Subscription) (bool, err
 		return ClaudeSessionAlive(sub.Socket), nil
 	case KindCodex:
 		return CodexThreadAlive(ctx, d.CodexSocket, sub.ThreadID)
+	case KindAgy:
+		return AgySessionAlive(ctx, sub)
 	}
 	return false, fmt.Errorf("unknown subscription kind %q", sub.Kind)
 }

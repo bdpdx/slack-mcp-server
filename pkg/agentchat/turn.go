@@ -154,20 +154,30 @@ func SplitMarkdown(text string, max int) []string {
 // stopHook (Stop) DMs the owner the final response of a turn they started
 // at the terminal. Stop fires only for the main agent, never for subagents.
 func (c *cli) stopHook(ctx context.Context, ev hookEvent) int {
-	if !TakeTurnMark(c.home, c.hookSession(ev), turnKey(ev.PromptID, ev.TurnID)) || strings.TrimSpace(ev.LastAssistantMessage) == "" {
+	if !TakeTurnMark(c.home, c.hookSession(ev), turnKey(ev.PromptID, ev.TurnID)) {
 		return 0
+	}
+	c.sendTurnDM(ctx, ev.Cwd, ev.LastAssistantMessage)
+	return 0
+}
+
+// sendTurnDM DMs the owner a terminal turn's final response, from this
+// agent's bot, in as many messages as it takes.
+func (c *cli) sendTurnDM(ctx context.Context, cwd, response string) {
+	if strings.TrimSpace(response) == "" {
+		return
 	}
 	me, err := c.identity(ctx)
 	if err != nil {
 		fmt.Fprintf(c.stderr, "slack-agent-chat: %v\n", err)
-		return 0
+		return
 	}
 	where := ""
-	if ev.Cwd != "" {
-		where = " in `" + filepath.Base(ev.Cwd) + "`"
+	if cwd != "" {
+		where = " in `" + filepath.Base(cwd) + "`"
 	}
 	header := fmt.Sprintf("**%s** finished%s:\n\n", me.agentName, where)
-	for i, chunk := range SplitMarkdown(ev.LastAssistantMessage, maxDMChunk-len(header)) {
+	for i, chunk := range SplitMarkdown(response, maxDMChunk-len(header)) {
 		text := chunk
 		if i == 0 {
 			text = header + chunk
@@ -177,8 +187,7 @@ func (c *cli) stopHook(ctx context.Context, ev hookEvent) int {
 			slack.MsgOptionText(fallback, false),
 			slack.MsgOptionBlocks(slack.NewMarkdownBlock("", text))); err != nil {
 			fmt.Fprintf(c.stderr, "slack-agent-chat: sending turn DM: %v\n", err)
-			return 0
+			return
 		}
 	}
-	return 0
 }

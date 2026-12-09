@@ -640,7 +640,9 @@ func validateSubscription(sub *Subscription) error {
 		return errors.New("codex subscription needs a thread ID")
 	case sub.Kind == KindClaude && (sub.Socket == "" || sub.Token == ""):
 		return errors.New("claude subscription needs the messaging socket and token")
-	case sub.Kind != KindCodex && sub.Kind != KindClaude:
+	case sub.Kind == KindAgy && (sub.Socket == "" || sub.Token == ""):
+		return errors.New("agy subscription needs the language server address and CSRF token")
+	case sub.Kind != KindCodex && sub.Kind != KindClaude && sub.Kind != KindAgy:
 		return fmt.Errorf("unknown subscription kind %q", sub.Kind)
 	}
 	return nil

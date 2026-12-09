@@ -1,6 +1,6 @@
 # Slack Agent Chat
 
-Pushes messages from private Slack channels into running Codex and Claude Code sessions.
+Pushes messages from private Slack channels into running Codex, Claude Code and agy (Antigravity CLI) sessions. For agy's differences, see the README's agy section.
 Design: `docs/superpowers/specs/2026-10-04-slack-agent-chat-design.md`.
 
 ## One-time setup per Slack app (codex-b, codex-r, claude)
@@ -37,7 +37,7 @@ SLACK_MCP_ADD_MESSAGE_TOOL=true
 
 Environment variables are no longer read; the file is the only source. Without `--env-file`, the
 server looks in the detected session's home (`${CODEX_HOME:-~/.codex}` inside Codex, `~/.claude`
-inside Claude Code) and exits with an error if the file is missing.
+inside Claude Code, `~/.gemini` inside agy) and exits with an error if the file is missing.
 
 ## Register the MCP server
 
