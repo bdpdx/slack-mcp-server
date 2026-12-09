@@ -102,10 +102,10 @@ cd slack-mcp-server
      ```bash
      start-codex-work [-m|--model <model>] [--repo-root <dir>] [codex args...]
      start-claude-b [--repo-root <dir>] [claude args...]
-     start-agy [--repo-root <dir>] [agy args...]
+     start-gemini-b [--repo-root <dir>] [agy args...]
      ```
 
-     The agy script is always `start-agy`; it runs `agy`, which reads `~/.gemini` on its own, and takes default arguments from `AGY_ARGS`.
+     agy's home is always `~/.gemini`, so its script is named after the home's bot instead (`start-gemini-b` for a bot named `gemini-b`). It runs `agy`, which reads `~/.gemini` on its own, and takes default arguments from `AGY_ARGS`. A `start-agy` from an earlier setup is renamed: setup keeps its `REPO_ROOT` and `AGY_ARGS` and moves it to `.install/backups`.
 
      The Codex script runs `codex --remote unix://` against the home's app-server; `-m daybreak` is short for `gpt-daybreak-blue-latest`. The Claude Code script sets `CLAUDE_CONFIG_DIR` to the home (and unsets it for the default `~/.claude`, which Claude Code reads without it) and runs `claude`. Both `cd` to the repo directory first: `--repo-root`, else `REPO_ROOT` set in the script, else the current directory. For a new script, setup asks whether to set a default `REPO_ROOT` (default yes) and for the directory, which must exist; on later runs it shows the current value and asks whether to change it (`none` clears it). `--repo-root` has no short form, so it never takes one of the agent's own flags: every other argument goes to the agent unchanged, and `--` passes everything after it. To pass arguments on every start, set `CLAUDE_ARGS` or `CODEX_ARGS` in the script, written as you would type them, for example `CLAUDE_ARGS='--foo bar --baz "two words"'`. They come before any arguments on the command line, and after `--remote`, `-C` and `-m` for Codex. Re-running the installer keeps these arguments, and the `REPO_ROOT` in the script, including one you edited by hand, unless you change it there. A script from before `REPO_ROOT` was renamed from `PROJECT_ROOT` keeps its value.
 

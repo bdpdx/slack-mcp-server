@@ -111,7 +111,7 @@ func (e *unEnv) appServerUnit(t *testing.T, home string) (path, unit string) {
 }
 
 func (e *unEnv) startScript(t *testing.T, home string) string {
-	p := filepath.Join(filepath.Dir(e.bin), startScriptName(home))
+	p := filepath.Join(filepath.Dir(e.bin), startScriptName(home, ""))
 	require.NoError(t, os.WriteFile(p, []byte("#!/bin/bash\nexport REPO_ROOT='/p'\n"), 0o755))
 	return p
 }
@@ -465,4 +465,23 @@ func TestUninstallAgyFoundWithoutState(t *testing.T) {
 	assert.False(t, exists(filepath.Join(SkillDir(home, TypeAgy), "SKILL.md")))
 	assert.False(t, exists(EnvPath(home)))
 	assert.Equal(t, []string{"agy mcp remove slack"}, e.r.calls)
+}
+
+func TestUninstallAgyRemovesTheBotsScriptAndStartAgy(t *testing.T) {
+	e := newUnEnv(t)
+	home := AgyHome(e.user)
+	_, err := InstallAgy(home, e.user, e.bin, &fakeRunner{}, time.Now())
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(EnvPath(home), []byte("x=1\n"), 0o600))
+	dir := filepath.Dir(e.bin)
+	for _, name := range []string{"start-gemini-b", "start-agy"} {
+		require.NoError(t, os.WriteFile(filepath.Join(dir, name), []byte("#!/bin/bash\n"), 0o755))
+	}
+	e.state(t, HomeState{Path: home, Type: TypeAgy, Bot: "gemini-b"})
+	e.answer("y", "y", "y", "n") // uninstall the home; delete both scripts; keep the binary
+	e.run(t)
+
+	assert.NoFileExists(t, filepath.Join(dir, "start-gemini-b"))
+	assert.NoFileExists(t, filepath.Join(dir, "start-agy"))
+	assert.Contains(t, e.p.Out.String(), "start-gemini-b?")
 }

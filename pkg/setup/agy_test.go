@@ -110,12 +110,14 @@ func TestDetectTypeAgy(t *testing.T) {
 }
 
 func TestAgyStartScript(t *testing.T) {
-	assert.Equal(t, "start-agy", startScriptName("/u/.gemini"))
+	assert.Equal(t, "start-gemini-b", startScriptName("/u/.gemini", "gemini-b"))
+	assert.Equal(t, "start-agy", startScriptName("/u/.gemini", "")) // bot not known
+	assert.Equal(t, "start-claude-b", startScriptName("/u/.claude-b", "other"))
 	dir := t.TempDir()
 	bin := filepath.Join(dir, "bin", "slack-mcp-server")
 	repo := t.TempDir()
 	root := singleQuote(repo)
-	path, _, err := installStartScript(TypeAgy, "/u/.gemini", "/u", bin, &root, "", testNow)
+	path, _, err := installStartScript(TypeAgy, "/u/.gemini", "gemini-b", "/u", bin, &root, "", testNow)
 	require.NoError(t, err)
 	data, _ := os.ReadFile(path)
 	require.NoError(t, os.WriteFile(path, []byte(strings.Replace(string(data), "AGY_ARGS=''", `AGY_ARGS='--model "pro x"'`, 1)), 0o755))
@@ -129,9 +131,37 @@ func TestAgyStartScript(t *testing.T) {
 	real, _ := filepath.EvalSymlinks(repo)
 	assert.Equal(t, real+"\n<--model><pro x><-c>", string(out))
 
-	_, changed, err := installStartScript(TypeAgy, "/u/.gemini", "/u", bin, nil, "", testNow)
+	_, changed, err := installStartScript(TypeAgy, "/u/.gemini", "gemini-b", "/u", bin, nil, "", testNow)
 	require.NoError(t, err)
 	assert.False(t, changed, "keeps REPO_ROOT and AGY_ARGS")
+}
+
+func TestAgyStartAgyIsRenamedAfterTheBot(t *testing.T) {
+	dir := t.TempDir()
+	bin := filepath.Join(dir, "bin", "slack-mcp-server")
+	backups := filepath.Join(dir, "backups")
+	root := "'/r'"
+	old, _, err := installStartScript(TypeAgy, "/u/.gemini", "", "/u", bin, &root, backups, testNow)
+	require.NoError(t, err)
+	assert.Equal(t, "start-agy", filepath.Base(old))
+	data, _ := os.ReadFile(old)
+	require.NoError(t, os.WriteFile(old, []byte(strings.Replace(string(data), "AGY_ARGS=''", "AGY_ARGS='--add-dir /p'", 1)), 0o755))
+
+	path, changed, err := installStartScript(TypeAgy, "/u/.gemini", "gemini-b", "/u", bin, nil, backups, testNow)
+	require.NoError(t, err)
+	assert.True(t, changed)
+	assert.Equal(t, filepath.Join(dir, "bin", "start-gemini-b"), path)
+	assert.NoFileExists(t, old)
+	data, _ = os.ReadFile(path)
+	assert.Contains(t, string(data), "export REPO_ROOT='/r'")
+	assert.Contains(t, string(data), "AGY_ARGS='--add-dir /p'")
+	assert.Contains(t, string(data), "# Usage: start-gemini-b ")
+	kept, _ := filepath.Glob(filepath.Join(backups, "start-agy.bak-*"))
+	assert.Len(t, kept, 1)
+
+	_, changed, err = installStartScript(TypeAgy, "/u/.gemini", "gemini-b", "/u", bin, nil, backups, testNow)
+	require.NoError(t, err)
+	assert.False(t, changed)
 }
 
 func TestAddHomeAgyOnlyGemini(t *testing.T) {
