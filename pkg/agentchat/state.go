@@ -16,18 +16,23 @@ import (
 const (
 	KindCodex  = "codex"
 	KindClaude = "claude"
+	KindAgy    = "agy" // Google Antigravity CLI
 
 	deliveredRetention = 7 * 24 * time.Hour
 )
 
 // Subscription is one session watching one or more channels.
 type Subscription struct {
-	SessionID string   `json:"session_id"`
-	Kind      string   `json:"kind"`
-	ThreadID  string   `json:"thread_id,omitempty"`
-	Socket    string   `json:"socket,omitempty"`
-	Token     string   `json:"token,omitempty"`
-	Channels  []string `json:"channels"`
+	SessionID string `json:"session_id"`
+	Kind      string `json:"kind"`
+	ThreadID  string `json:"thread_id,omitempty"`
+	// Socket and Token reach the session: Claude's inbox socket and token,
+	// or agy's language server address (host:port) and CSRF token.
+	Socket string `json:"socket,omitempty"`
+	Token  string `json:"token,omitempty"`
+	// Exe is the agy binary that serves agentapi for an agy session.
+	Exe      string   `json:"exe,omitempty"`
+	Channels []string `json:"channels"`
 	// PinPID and PinStart name the agent process that launched the watch
 	// (Claude's process, or the Codex terminal): the watch ends when it
 	// exits (CS-42). 0 when unknown.

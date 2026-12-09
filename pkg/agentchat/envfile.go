@@ -1,5 +1,5 @@
-// Package agentchat delivers Slack channel messages into running Codex and
-// Claude Code sessions and provides the `slack-mcp-server chat` helpers.
+// Package agentchat delivers Slack channel messages into running Codex,
+// Claude Code and agy sessions and provides the `slack-mcp-server chat` helpers.
 package agentchat
 
 import (
@@ -16,12 +16,16 @@ import (
 const EnvFileName = "slack-mcp-server.env"
 
 // ResolveEnvFile returns the env file to load: flagValue when given,
-// otherwise the file in the detected host's home (Codex when CODEX_THREAD_ID
-// is set, Claude Code when CLAUDECODE is set).
+// otherwise the file in the detected host's home (agy when
+// ANTIGRAVITY_CONVERSATION_ID is set, Codex when CODEX_THREAD_ID is set,
+// Claude Code when CLAUDECODE is set).
 func ResolveEnvFile(flagValue string, getenv func(string) string) (string, error) {
 	home := getenv("HOME")
 	if flagValue != "" {
 		return ExpandHome(flagValue, home), nil
+	}
+	if getenv("ANTIGRAVITY_CONVERSATION_ID") != "" { // agy has one home, ~/.gemini
+		return filepath.Join(home, ".gemini", EnvFileName), nil
 	}
 	if getenv("CODEX_THREAD_ID") != "" {
 		dir := getenv("CODEX_HOME")
@@ -37,7 +41,7 @@ func ResolveEnvFile(flagValue string, getenv func(string) string) (string, error
 		}
 		return filepath.Join(ExpandHome(dir, home), EnvFileName), nil
 	}
-	return "", fmt.Errorf("no --env-file given and no Codex or Claude Code session detected")
+	return "", fmt.Errorf("no --env-file given and no Codex, Claude Code or agy session detected")
 }
 
 // ExpandHome replaces a leading "~" with home.

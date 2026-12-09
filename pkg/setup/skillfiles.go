@@ -23,7 +23,7 @@ func InstallSkill(home, kind, bin string, now time.Time) ([]string, error) {
 	sort.Strings(names)
 	var changed []string
 	for _, n := range names {
-		p := filepath.Join(home, "skills", "slack-agent-chat", n)
+		p := filepath.Join(SkillDir(home, kind), n)
 		wrote, err := replaceFile(p, []byte(strings.ReplaceAll(files[n], "@BIN@", bin)), 0o644, now)
 		if err != nil {
 			return changed, err
@@ -33,4 +33,13 @@ func InstallSkill(home, kind, bin string, now time.Time) ([]string, error) {
 		}
 	}
 	return changed, nil
+}
+
+// SkillDir is where the skill goes in a home: skills/slack-agent-chat, or
+// for agy its global skills folder, config/skills/slack-agent-chat.
+func SkillDir(home, kind string) string {
+	if kind == TypeAgy {
+		return filepath.Join(home, "config", "skills", "slack-agent-chat")
+	}
+	return filepath.Join(home, "skills", "slack-agent-chat")
 }

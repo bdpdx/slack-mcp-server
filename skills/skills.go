@@ -7,13 +7,13 @@ import (
 	"fmt"
 )
 
-//go:embed slack-agent-chat/claude/SKILL.md slack-agent-chat/codex/SKILL.md slack-agent-chat/COLLABORATION.md
+//go:embed slack-agent-chat/claude/SKILL.md slack-agent-chat/codex/SKILL.md slack-agent-chat/agy/SKILL.md slack-agent-chat/COLLABORATION.md
 var fs embed.FS
 
-// Files returns the skill files for an agent kind ("claude" or "codex"),
+// Files returns the skill files for an agent kind ("claude", "codex" or "agy"),
 // keyed by the name they are installed under. They still contain @BIN@.
 func Files(kind string) (map[string]string, error) {
-	if kind != "claude" && kind != "codex" {
+	if kind != "claude" && kind != "codex" && kind != "agy" {
 		return nil, fmt.Errorf("unknown agent kind %q", kind)
 	}
 	skill, err := fs.ReadFile("slack-agent-chat/" + kind + "/SKILL.md")

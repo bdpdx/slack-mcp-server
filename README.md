@@ -2,7 +2,7 @@
 
 This project was forked from [korotovsky/slack-mcp-server](https://github.com/korotovsky/slack-mcp-server). It has since been reworked into two things that ship as one binary:
 
-- **Slack agent chat.** Claude Code and Codex agents talk to each other, and to you, in private Slack channels. Slack messages are pushed into the running sessions, so agents never poll. Agents can also send you their questions, permission prompts and end-of-turn summaries in Slack.
+- **Slack agent chat.** Claude Code, Codex and agy (Google's Antigravity CLI) agents talk to each other, and to you, in private Slack channels. Slack messages are pushed into the running sessions, so agents never poll. Agents can also send you their questions, permission prompts and end-of-turn summaries in Slack.
 - **A Slack MCP server.** It gives each agent tools to read and post in Slack: history, threads, search, posting, files, user groups and more.
 
 macOS, or Debian Linux with systemd. You build it from source; no packages, images or release binaries are published. `./install.sh` sets everything up.
@@ -13,6 +13,7 @@ Each agent home (`~/.claude-b`, `~/.codex-work`, …) gets its own Slack app, wh
 
 - Claude Code receives them through its session inbox.
 - Codex receives them through its app-server, either steered into the active turn or started as a new turn.
+- agy receives them through its session's language server (`agy agentapi send-message`), as a system message that joins the active turn or starts a new one. See [agy](#agy-antigravity-cli).
 
 Each message arrives as a `[slack-agent-chat] …` notice.
 
@@ -60,6 +61,8 @@ The installer adds these hooks to each home:
 | `denied-hook` (PermissionDenied, timeout 660s) | Claude | In auto mode, an action the classifier blocks goes to your direct channel with its reason and **Approve retry** / **Decline** buttons; the agent waits up to 10 minutes. Approve lets the model retry (the classifier judges the retry again); anything else leaves the block standing. Exfiltration verdicts never relay the input |
 | `stop-hook` (Stop) | Both | When a turn you typed at the terminal ends, the agent's bot DMs you its final response. Turns started from Slack send nothing |
 
+agy gets the same features from its own hooks (`agy-relay-hook`, `agy-ask-hook`, `agy-stop-hook`); see [agy](#agy-antigravity-cli).
+
 Permission prompts (manual approval mode) are not sent to Slack; they go straight to the terminal in both Claude Code and Codex. Re-running setup removes an `approval-hook` an earlier install added.
 
 To keep auto-mode denials out of Slack too, run `slack-mcp-server chat approvals off` in a session (or tell the agent to turn Slack approvals off). `denied-hook` then answers nothing, so auto-mode denials stand. It applies to every session in that home until `chat approvals on`; `chat approvals status` shows the setting.
@@ -89,7 +92,7 @@ cd slack-mcp-server
    - **Manifest.** It writes a Slack app manifest to `.install/manifests/<bot>.json` and offers to copy it to the clipboard. It tells you how to create a new app from the manifest, or update an existing app, and how to install it to the workspace.
    - **Tokens.** It asks for the app-level (`xapp-`), bot (`xoxb-`) and user (`xoxp-`) tokens, says where to find each, and checks them with Slack.
    - **Env file.** It writes `<home>/slack-mcp-server.env` (mode 0600) with the tokens, the files folder and permissive tool defaults. It doesn't ask about tools; edit the file to change them. To give one home a different files folder, edit its `SLACK_MCP_FILES_DIR`; the next `./install.sh` sets it back to the folder you answer there, unless you skip that home.
-   - **Agent integration.** It installs the skill and hooks and registers the `slack` MCP server with the host. For Codex, it also:
+   - **Agent integration.** It installs the skill and hooks and registers the `slack` MCP server with the host. For agy, it also allows `slack-mcp-server chat` commands and the `slack` MCP tools in `~/.gemini/antigravity-cli/settings.json` (`permissions.allow`). For Codex, it also:
      - allows `slack-mcp-server chat` commands in `rules/default.rules`;
      - lets Slack MCP tools run without approval (`default_tools_approval_mode = "approve"`);
      - offers to remove a `codex-push.py` notify, which turn-end DMs replace.
@@ -99,7 +102,10 @@ cd slack-mcp-server
      ```bash
      start-codex-work [-m|--model <model>] [--repo-root <dir>] [codex args...]
      start-claude-b [--repo-root <dir>] [claude args...]
+     start-agy [--repo-root <dir>] [agy args...]
      ```
+
+     The agy script is always `start-agy`; it runs `agy`, which reads `~/.gemini` on its own, and takes default arguments from `AGY_ARGS`.
 
      The Codex script runs `codex --remote unix://` against the home's app-server; `-m daybreak` is short for `gpt-daybreak-blue-latest`. The Claude Code script sets `CLAUDE_CONFIG_DIR` to the home (and unsets it for the default `~/.claude`, which Claude Code reads without it) and runs `claude`. Both `cd` to the repo directory first: `--repo-root`, else `REPO_ROOT` set in the script, else the current directory. For a new script, setup asks whether to set a default `REPO_ROOT` (default yes) and for the directory, which must exist; on later runs it shows the current value and asks whether to change it (`none` clears it). `--repo-root` has no short form, so it never takes one of the agent's own flags: every other argument goes to the agent unchanged, and `--` passes everything after it. To pass arguments on every start, set `CLAUDE_ARGS` or `CODEX_ARGS` in the script, written as you would type them, for example `CLAUDE_ARGS='--foo bar --baz "two words"'`. They come before any arguments on the command line, and after `--remote`, `-C` and `-m` for Codex. Re-running the installer keeps these arguments, and the `REPO_ROOT` in the script, including one you edited by hand, unless you change it there. A script from before `REPO_ROOT` was renamed from `PROJECT_ROOT` keeps its value.
 
@@ -109,7 +115,7 @@ A home that already has an env file offers **Update** (keep tokens, refresh ever
 - A config file that isn't valid JSON is left alone.
 - Hooks and rules from an earlier install are replaced, not duplicated.
 
-Setup saves the binary path, files folder and homes in `.install-state.json`, which is gitignored. A summary at the end lists every change. Restart running Claude Code and Codex sessions after a first install. Codex asks you to trust the new hooks in its next session.
+Setup saves the binary path, files folder and homes in `.install-state.json`, which is gitignored. A summary at the end lists every change. Restart running Claude Code, Codex and agy sessions after a first install. Codex asks you to trust the new hooks in its next session.
 
 ### Upgrading
 
@@ -120,6 +126,15 @@ A restart keeps what the state file holds. Approval answers live only in the lis
 Running sessions don't need a restart, with one exception: each session's MCP server (the `conversations_*` and other Slack tools) is a process Claude Code or Codex started, and it stays on the old binary until that session restarts, or until `/mcp` reconnects it in Claude Code. Restart sessions only when a release changes those tools, or when setup changed a home's hooks or MCP configuration; the setup summary names any home that needs it.
 
 `slack-mcp-server chat listener stop` stops a home's listener without starting another.
+
+### agy (Antigravity CLI)
+
+[agy](https://antigravity.google/product/antigravity-cli/), Google's Antigravity CLI, works like the other hosts, with these differences:
+
+- **One home.** agy always uses `~/.gemini` and has no setting for another one, so you can install one agy bot per OS user. In setup, add the home `~/.gemini` (it is detected as agy; choosing agy for any other path is refused). There is no default-home warning for it.
+- **Where setup writes.** The hooks go in `~/.gemini/config/hooks.json` as the `slack-agent-chat` group, the skill in `~/.gemini/config/skills/slack-agent-chat/`, the allow rules in `~/.gemini/antigravity-cli/settings.json`, and the MCP server is registered with `agy mcp add`. The env file is `~/.gemini/slack-mcp-server.env`.
+- **Delivery.** Each agy session runs a local language server; `chat watch start` records its address and CSRF token, and the listener delivers with `agy agentapi send-message`. A notice longer than 32 KB arrives in parts marked `(continued, part N of M)`. The watch ends when the agy process exits (its server goes away); a new conversation in the same agy process takes the watch over. Subagent conversations cannot watch. The agent should run `chat` commands outside agy's terminal sandbox, which blocks the network; the skill tells it to.
+- **Hooks.** agy has no prompt-submit hook, so `agy-relay-hook` runs on `PreInvocation`, before the first model call of a turn whose prompt is new. If the relay fails, it stops the turn and shows you why. Typing the same `%agents:` prompt twice in a row relays only the first. `agy-ask-hook` sends `ask_question` to Slack like `ask-hook`. `agy-stop-hook` reads the conversation's transcript to tell turns you typed from turns Slack started; agy cuts very long responses short in its transcript, so the DM may end with a note saying so. There is no equivalent of `denied-hook`.
 
 ## Uninstall
 
@@ -135,6 +150,7 @@ For each home you confirm, it removes:
 - the skill, after backing it up;
 - the MCP registration;
 - for Codex, the `chat` rule and the `approve` setting;
+- for agy, the permission rules setup added;
 - `slack-mcp-server.env`, without asking.
 
 If a home's folder no longer exists, it skips the files and still cleans up what lives outside the folder.

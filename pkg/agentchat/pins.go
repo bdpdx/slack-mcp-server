@@ -14,7 +14,8 @@ type Pinner interface {
 }
 
 // replaceSeat drops the other sessions in sub's seat: the same Claude
-// process (one inbox socket, which a /clear keeps under a new session ID),
+// process (one inbox socket, which a /clear keeps under a new session ID;
+// for agy, one language server, which a new conversation keeps),
 // or the same Codex working directory (a restarted agent's new thread,
 // while the app-server still holds the old one).
 func (l *Listener) replaceSeat(sub *Subscription) {
@@ -24,7 +25,7 @@ func (l *Listener) replaceSeat(sub *Subscription) {
 		if id == sub.SessionID || other.Kind != sub.Kind {
 			continue
 		}
-		if (sub.Kind == KindClaude && sub.Socket != "" && other.Socket == sub.Socket) ||
+		if ((sub.Kind == KindClaude || sub.Kind == KindAgy) && sub.Socket != "" && other.Socket == sub.Socket) ||
 			(sub.Kind == KindCodex && sub.Seat != "" && other.Seat == sub.Seat) {
 			gone = append(gone, id)
 		}

@@ -447,3 +447,22 @@ func TestUninstallRulesReadErrorFails(t *testing.T) {
 	assert.Contains(t, strings.Join(res[0].Notes, "\n"), "FAILED: rule")
 	assert.Len(t, e.loadState(t).Homes, 1)
 }
+
+func TestUninstallAgyFoundWithoutState(t *testing.T) {
+	e := newUnEnv(t)
+	home := AgyHome(e.user)
+	writeJSON(t, agyHooksPath(home), map[string]any{"lint": map[string]any{"Stop": []any{map[string]any{"command": "./lint.sh"}}}})
+	writeJSON(t, agySettingsPath(home), map[string]any{"colorScheme": "dark", "permissions": map[string]any{"allow": []any{"command(git)"}}})
+	_, err := InstallAgy(home, e.user, e.bin, &fakeRunner{}, time.Now())
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(EnvPath(home), []byte("x=1\n"), 0o600))
+	e.state(t)         // no saved homes: ~/.gemini is found by its env file
+	e.answer("y", "n") // uninstall the home; keep the binary
+	e.run(t)
+
+	assert.Equal(t, map[string]any{"lint": map[string]any{"Stop": []any{map[string]any{"command": "./lint.sh"}}}}, readJSON(t, agyHooksPath(home)))
+	assert.Equal(t, map[string]any{"colorScheme": "dark", "permissions": map[string]any{"allow": []any{"command(git)"}}}, readJSON(t, agySettingsPath(home)))
+	assert.False(t, exists(filepath.Join(SkillDir(home, TypeAgy), "SKILL.md")))
+	assert.False(t, exists(EnvPath(home)))
+	assert.Equal(t, []string{"agy mcp remove slack"}, e.r.calls)
+}

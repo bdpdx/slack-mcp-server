@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/bdpdx/slack-mcp-server/pkg/agentchat"
@@ -12,7 +13,15 @@ import (
 const (
 	TypeClaude = "claude"
 	TypeCodex  = "codex"
+	TypeAgy    = "agy" // Google Antigravity CLI
 )
+
+// agyDir is agy's home under the user's home. agy has no setting for
+// another one, so it is the only agy home.
+const agyDir = ".gemini"
+
+// AgyHome is the agy home.
+func AgyHome(userHome string) string { return filepath.Join(userHome, agyDir) }
 
 // Home is a candidate agent home.
 type Home struct {
@@ -38,6 +47,9 @@ func ExpandPath(p, userHome string) (string, error) {
 
 // DetectType guesses a home's agent type from its files.
 func DetectType(path string) string {
+	if exists(filepath.Join(path, "antigravity-cli")) || exists(filepath.Join(path, "config", "mcp_config.json")) {
+		return TypeAgy
+	}
 	if _, err := os.Stat(filepath.Join(path, "config.toml")); err == nil {
 		return TypeCodex
 	}
@@ -75,13 +87,17 @@ func DiscoverHomes(userHome string, st *State) []Home {
 	return homes
 }
 
-// InstalledHomes is DiscoverHomes plus ~/.claude and ~/.codex when they hold
-// a slack-mcp-server.env, so a default home installed before (and missing
-// from the saved homes) still gets its binary path read and its listener
-// restarted.
+// standardHomes are the agents' own homes setup may find installed without
+// a saved record: the default homes and agy's.
+var standardHomes = append(slices.Clone(defaultHomes), struct{ dir, typ string }{agyDir, TypeAgy})
+
+// InstalledHomes is DiscoverHomes plus ~/.claude, ~/.codex and ~/.gemini
+// when they hold a slack-mcp-server.env, so a home installed before (and
+// missing from the saved homes) still gets its binary path read and its
+// listener restarted.
 func InstalledHomes(userHome string, st *State) []Home {
 	homes := DiscoverHomes(userHome, st)
-	for _, d := range defaultHomes {
+	for _, d := range standardHomes {
 		if p := filepath.Join(userHome, d.dir); exists(EnvPath(p)) {
 			homes = appendHome(homes, p, d.typ)
 		}
@@ -99,9 +115,19 @@ func appendHome(homes []Home, path, typ string) []Home {
 }
 
 // ExistingBin finds the binary path an earlier install used, from the hook
-// commands in the homes' settings.json / hooks.json.
+// commands in the homes' settings.json / hooks.json (agy: config/hooks.json).
 func ExistingBin(homes []Home) string {
 	for _, h := range homes {
+		if h.Type == TypeAgy {
+			if doc, err := readJSONObject(agyHooksPath(h.Path)); err == nil {
+				for _, group := range doc {
+					if bin := binFromHooks(group); bin != "" {
+						return bin
+					}
+				}
+			}
+			continue
+		}
 		for _, f := range []string{"settings.json", "hooks.json"} {
 			data, err := os.ReadFile(filepath.Join(h.Path, f))
 			if err != nil {
@@ -125,6 +151,11 @@ func binFromHooks(events any) string {
 		entries, _ := list.([]any)
 		for _, e := range entries {
 			m, _ := e.(map[string]any)
+			if cmd, _ := m["command"].(string); cmd != "" { // agy: a handler without a matcher entry
+				if bin, ok := ourBin(cmd); ok {
+					return bin
+				}
+			}
 			hs, _ := m["hooks"].([]any)
 			for _, h := range hs {
 				hm, _ := h.(map[string]any)

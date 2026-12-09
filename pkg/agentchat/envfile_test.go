@@ -25,6 +25,8 @@ func TestResolveEnvFile(t *testing.T) {
 		{"codex explicit home", "", map[string]string{"HOME": "/h", "CODEX_THREAD_ID": "t", "CODEX_HOME": "~/.codex-rezilient"}, "/h/.codex-rezilient/slack-mcp-server.env"},
 		{"claude default", "", map[string]string{"HOME": "/h", "CLAUDECODE": "1"}, "/h/.claude/slack-mcp-server.env"},
 		{"claude config dir", "", map[string]string{"HOME": "/h", "CLAUDECODE": "1", "CLAUDE_CONFIG_DIR": "/c"}, "/c/slack-mcp-server.env"},
+		{"agy", "", map[string]string{"HOME": "/h", "ANTIGRAVITY_CONVERSATION_ID": "c"}, "/h/.gemini/slack-mcp-server.env"},
+		{"agy started inside claude", "", map[string]string{"HOME": "/h", "CLAUDECODE": "1", "ANTIGRAVITY_CONVERSATION_ID": "c"}, "/h/.gemini/slack-mcp-server.env"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

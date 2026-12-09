@@ -17,8 +17,9 @@ type HookSpec struct {
 
 // ourHooks lists every hook setup has ever installed, so a re-run removes
 // ones it no longer installs (approval-hook: permission prompts now stay in
-// the terminal).
-var ourHooks = []string{"relay-hook", "ask-hook", "approval-hook", "denied-hook", "stop-hook"}
+// the terminal). The agy- hooks go in agy's hooks.json.
+var ourHooks = []string{"relay-hook", "ask-hook", "approval-hook", "denied-hook", "stop-hook",
+	"agy-relay-hook", "agy-ask-hook", "agy-stop-hook"}
 
 // deniedTimeout must exceed denied-hook's --wait (10m) so the hook can leave
 // the denial standing before the host kills it.

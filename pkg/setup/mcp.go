@@ -51,7 +51,8 @@ func commandEnv(base, env []string) []string {
 // RegisterMCP (re)registers the slack MCP server for one home. When the
 // agent's CLI is not installed it returns the command to run later. The
 // default Claude home (~/.claude) runs claude without CLAUDE_CONFIG_DIR; any
-// other home sets it, and Codex always gets CODEX_HOME.
+// other home sets it, Codex always gets CODEX_HOME, and agy (one home) needs
+// nothing.
 //
 // Running sessions keep the MCP server they started with. Its command line
 // depends only on bin and the home's env path, so setup marks a home Stale
@@ -79,11 +80,17 @@ func mcpRemoveArgs(kind string) (string, []string) {
 	if kind == TypeClaude {
 		return "claude", []string{"mcp", "remove", "-s", "user", "slack"}
 	}
+	if kind == TypeAgy {
+		return "agy", []string{"mcp", "remove", "slack"}
+	}
 	return "codex", []string{"mcp", "remove", "slack"}
 }
 
 // mcpEnv is the environment the agent's CLI runs in for one home.
 func mcpEnv(kind, home, userHome string) []string {
+	if kind == TypeAgy {
+		return nil
+	}
 	if kind != TypeClaude {
 		return []string{"CODEX_HOME=" + home}
 	}
@@ -100,7 +107,9 @@ func manualCommand(env []string, name string, args []string) string {
 		quoted[i] = shellQuote(a)
 	}
 	var prefix string
-	if k, v, ok := strings.Cut(env[0], "="); ok {
+	if len(env) == 0 {
+		// no environment to set
+	} else if k, v, ok := strings.Cut(env[0], "="); ok {
 		prefix = k + "=" + shellQuote(v) + " "
 	} else {
 		prefix = "env -u " + k + " "

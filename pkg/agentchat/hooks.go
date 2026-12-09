@@ -185,15 +185,7 @@ func askHookReason(posted []postedMsg) string {
 // session watching no project, or any failure, leaves the question to the
 // terminal.
 func (c *cli) askHook(ctx context.Context, ev hookEvent) int {
-	targets, me, err := c.directChannels(ctx, c.hookSession(ev))
-	if err != nil {
-		return 0
-	}
-	text, ok := FormatQuestions(me.ownerID, me.agentName, ev.ToolInput)
-	if !ok {
-		return 0
-	}
-	posted := c.postEach(ctx, targets, "question", slack.MsgOptionText(text, false))
+	posted := c.postQuestions(ctx, c.hookSession(ev), ev.ToolInput)
 	if len(posted) == 0 {
 		return 0
 	}
@@ -203,6 +195,20 @@ func (c *cli) askHook(ctx context.Context, ev hookEvent) int {
 		"permissionDecisionReason": askHookReason(posted),
 	}})
 	return 0
+}
+
+// postQuestions posts AskUserQuestion-shaped questions to the direct
+// channels session watches. Nothing posted leaves them to the terminal.
+func (c *cli) postQuestions(ctx context.Context, session string, input json.RawMessage) []postedMsg {
+	targets, me, err := c.directChannels(ctx, session)
+	if err != nil {
+		return nil
+	}
+	text, ok := FormatQuestions(me.ownerID, me.agentName, input)
+	if !ok {
+		return nil
+	}
+	return c.postEach(ctx, targets, "question", slack.MsgOptionText(text, false))
 }
 
 func (c *cli) hookSession(ev hookEvent) string { return sessionOf(ev.SessionID) }

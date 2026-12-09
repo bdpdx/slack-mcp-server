@@ -25,7 +25,7 @@ chmod 600 ~/.claude/slack-mcp-server.env
 # then add your tokens (see Authentication Setup)
 ```
 
-Use one file per client home, e.g. `~/.claude/slack-mcp-server.env` and `~/.codex/slack-mcp-server.env`. Without `--env-file`, the server uses the file in the detected Claude Code or Codex home and exits if it is missing.
+Use one file per client home, e.g. `~/.claude/slack-mcp-server.env` and `~/.codex/slack-mcp-server.env`. Without `--env-file`, the server uses the file in the detected Claude Code, Codex or agy (`~/.gemini`) home and exits if it is missing.
 
 #### Register with your MCP client
 

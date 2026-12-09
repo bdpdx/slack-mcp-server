@@ -50,8 +50,13 @@ func ParseRelayPrompt(prompt string) (target, text string, ok bool) {
 	return m[1], strings.TrimSpace(m[2]), true
 }
 
-// detectSession identifies the calling Codex or Claude Code session.
+// detectSession identifies the calling Codex, Claude Code or agy session.
+// agy comes first: it sets its variables for each command the agent runs,
+// while the others' may be inherited from the terminal agy started in.
 func detectSession(getenv func(string) string) (*Subscription, error) {
+	if getenv("ANTIGRAVITY_CONVERSATION_ID") != "" {
+		return agySession(getenv)
+	}
 	if th := getenv("CODEX_THREAD_ID"); th != "" {
 		return &Subscription{SessionID: th, Kind: KindCodex, ThreadID: th}, nil
 	}
@@ -62,7 +67,7 @@ func detectSession(getenv func(string) string) (*Subscription, error) {
 		}
 		return &Subscription{SessionID: sid, Kind: KindClaude, Socket: sock, Token: tok}, nil
 	}
-	return nil, errors.New("not running inside a Codex or Claude Code session")
+	return nil, errors.New("not running inside a Codex, Claude Code or agy session")
 }
 
 func relayContext(channelName, ts string) string {
@@ -109,7 +114,7 @@ type cli struct {
 const chatUsage = `usage: slack-mcp-server chat [--env-file FILE] COMMAND
 
   --env-file FILE   slack-mcp-server.env to use (default: detected from the
-                    Codex or Claude Code session's home)
+                    Codex, Claude Code or agy session's home)
 
 Commands (CHANNEL is an ID like C0123ABCD or a name like #proj):
   watch start --channel CHANNEL [--channel CHANNEL] [--backlog N]
@@ -206,6 +211,9 @@ Commands (CHANNEL is an ID like C0123ABCD or a name like #proj):
                     judges the retry again). Decline or no answer: it stands
   stop-hook         Stop hook: DM the user the final response of a turn they
                     started at the terminal (relay-hook marks those turns)
+  agy-relay-hook, agy-ask-hook, agy-stop-hook
+                    agy's PreInvocation, PreToolUse (ask_question) and Stop
+                    hooks: relay-hook, ask-hook and stop-hook for agy
   listen            run the listener in the foreground (started automatically)
 `
 
@@ -229,6 +237,9 @@ func RunCLI(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	if rest[0] == "help" {
 		fmt.Fprint(stdout, chatUsage)
 		return 0
+	}
+	if isAgyHook(rest[0]) {
+		return runAgyHook(rest[0], *envFile, stdin, stdout, stderr)
 	}
 	// The hook sees every prompt: anything that is not a relay passes untouched,
 	// before configuration can fail.
@@ -846,14 +857,28 @@ type relayEvent struct {
 
 // relayHook posts a %agents prompt (already recognized by RunCLI) to Slack.
 func (c *cli) relayHook(ctx context.Context, event relayEvent) int {
-	target, text, _ := ParseRelayPrompt(event.Prompt)
-	if text == "" {
-		return c.blockRelay(sessionOf(event.SessionID), errors.New("nothing to relay after the %agents prefix"))
-	}
 	session := sessionOf(event.SessionID)
-	channelID, channelName, err := c.relayTarget(ctx, session, target)
+	channelName, ts, err := c.postRelay(ctx, session, event.Prompt)
 	if err != nil {
 		return c.blockRelay(session, err)
+	}
+	data, _ := json.Marshal(map[string]any{"hookSpecificOutput": map[string]string{
+		"hookEventName": "UserPromptSubmit", "additionalContext": relayContext(channelName, ts),
+	}})
+	fmt.Fprintln(c.stdout, string(data))
+	return 0
+}
+
+// postRelay posts a %agents prompt's text to its channel as the owner and
+// returns the channel's name and the message's ts.
+func (c *cli) postRelay(ctx context.Context, session, prompt string) (string, string, error) {
+	target, text, _ := ParseRelayPrompt(prompt)
+	if text == "" {
+		return "", "", errors.New("nothing to relay after the %agents prefix")
+	}
+	channelID, channelName, err := c.relayTarget(ctx, session, target)
+	if err != nil {
+		return "", "", err
 	}
 	// Announce the relay before posting so its echo cannot reach this session first.
 	if _, err := SendControl(ctx, c.home.ControlSocket, ControlRequest{Op: "expect", SessionID: session, Channel: channelID, Text: text}); err != nil {
@@ -861,16 +886,12 @@ func (c *cli) relayHook(ctx context.Context, event relayEvent) int {
 	}
 	ts, err := c.postAsOwner(ctx, channelID, "", text)
 	if err != nil {
-		return c.blockRelay(session, err)
+		return "", "", err
 	}
 	if _, err := SendControl(ctx, c.home.ControlSocket, ControlRequest{Op: "skip", SessionID: session, Channel: channelID, TS: ts}); err != nil {
 		fmt.Fprintf(c.stderr, "slack-agent-chat: could not mark relay as delivered: %v\n", err)
 	}
-	data, _ := json.Marshal(map[string]any{"hookSpecificOutput": map[string]string{
-		"hookEventName": "UserPromptSubmit", "additionalContext": relayContext(channelName, ts),
-	}})
-	fmt.Fprintln(c.stdout, string(data))
-	return 0
+	return channelName, ts, nil
 }
 
 // relayTarget picks the channel for a relay: the explicit target, or the
