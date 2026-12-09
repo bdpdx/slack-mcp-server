@@ -319,13 +319,13 @@ func processHome(ctx context.Context, o Options, st *State, h Home) (Result, boo
 	if err != nil {
 		return Result{Home: h.Path}, false, err
 	}
-	root, err := askRepoRoot(o, h)
+	root, err := askRepoRoot(o, h, bot)
 	if err != nil {
 		return Result{Home: h.Path}, false, err
 	}
 	oldBin := ExistingBin([]Home{h})
 	before := snapshotSessionFiles(h.Path)
-	res, err := installHome(o, h, root)
+	res, err := installHome(o, h, bot, root)
 	res.Fresh = action != actUpdate
 	// Running sessions need a restart only if what they read at start
 	// actually differs now. Setup's writes alone don't say so: re-registering
@@ -363,8 +363,8 @@ func (e *stepError) Error() string { return e.err.Error() }
 func (e *stepError) Unwrap() error { return e.err }
 
 // installHome installs the agent integration, then the start script with
-// REPO_ROOT set to root (nil keeps the script's own).
-func installHome(o Options, h Home, root *string) (Result, error) {
+// REPO_ROOT set to root (nil keeps the script's own). bot names agy's script.
+func installHome(o Options, h Home, bot string, root *string) (Result, error) {
 	var res Result
 	var err error
 	switch h.Type {
@@ -378,7 +378,7 @@ func installHome(o Options, h Home, root *string) (Result, error) {
 	if err != nil {
 		return res, err
 	}
-	script, wrote, err := installStartScript(h.Type, h.Path, o.UserHome, o.Bin, root, backupsDir(o.Repo), o.Now())
+	script, wrote, err := installStartScript(h.Type, h.Path, bot, o.UserHome, o.Bin, root, backupsDir(o.Repo), o.Now())
 	if err != nil {
 		return res, err
 	}
@@ -404,9 +404,12 @@ func installHome(o Options, h Home, root *string) (Result, error) {
 // new script offers to set one; an existing one shows its REPO_ROOT and
 // offers to change it. It returns the raw REPO_ROOT text to write, or nil
 // to keep the script's own.
-func askRepoRoot(o Options, h Home) (*string, error) {
+func askRepoRoot(o Options, h Home, bot string) (*string, error) {
 	p := o.P
-	path := startScriptPath(o.Bin, h.Path)
+	path := startScriptPath(o.Bin, h.Path, bot)
+	if legacy := legacyStartScript(o.Bin, h.Path, bot); legacy != "" && !exists(path) && exists(legacy) {
+		path = legacy // its settings move to the renamed script
+	}
 	name := filepath.Base(path)
 	raw, exists := currentRepoRoot(path)
 	cur := displayRepoRoot(raw)

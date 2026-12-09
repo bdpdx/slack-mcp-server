@@ -384,14 +384,22 @@ func (u *uninstaller) launchAgent(h Home) error {
 	return nil
 }
 
-func (u *uninstaller) startScript(h Home) error {
+func (u *uninstaller) startScript(h Home, bot string) error {
 	if u.bin == "" {
 		return nil
 	}
-	path := startScriptPath(u.bin, h.Path)
-	if !exists(path) {
-		return nil
+	for _, path := range []string{startScriptPath(u.bin, h.Path, bot), legacyStartScript(u.bin, h.Path, bot)} {
+		if path == "" || !exists(path) {
+			continue
+		}
+		if err := u.removeStartScript(path); err != nil {
+			return err
+		}
 	}
+	return nil
+}
+
+func (u *uninstaller) removeStartScript(path string) error {
 	yes, err := u.o.P.Confirm("Delete "+path+"?", true)
 	if err != nil || !yes {
 		if err == nil {
@@ -405,8 +413,9 @@ func (u *uninstaller) startScript(h Home) error {
 	return nil
 }
 
-// uninstallHome runs the steps for one home the user said yes to.
-func (u *uninstaller) uninstallHome(h unHome) error {
+// uninstallHome runs the steps for one home the user said yes to. bot is the
+// home's saved bot name, which names agy's start script.
+func (u *uninstaller) uninstallHome(h unHome, bot string) error {
 	if h.missing {
 		skipped := "hooks, skill and env file"
 		if h.Type == TypeCodex {
@@ -433,7 +442,7 @@ func (u *uninstaller) uninstallHome(h unHome) error {
 			return err
 		}
 	}
-	return u.startScript(h.Home)
+	return u.startScript(h.Home, bot)
 }
 
 // Uninstall removes slack-mcp-server's agent chat setup from the homes the
@@ -481,7 +490,7 @@ func Uninstall(o Options) ([]Result, error) {
 			continue
 		}
 		u := &uninstaller{o: o, bin: bin, res: &res}
-		if err := u.uninstallHome(h); err != nil {
+		if err := u.uninstallHome(h, res.Bot); err != nil {
 			return append(results, res), err
 		}
 		res.Removed = true

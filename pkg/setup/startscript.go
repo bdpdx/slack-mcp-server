@@ -13,7 +13,8 @@ import (
 // start-codex-test, ~/.claude-b → start-claude-b). It runs the home's agent
 // against a repo directory: Codex through the home's app-server, Claude
 // Code with CLAUDE_CONFIG_DIR set to the home. agy's one home, ~/.gemini,
-// gets start-agy; agy reads that home on its own.
+// can't be named after its agent, so its script is named after the home's
+// bot (start-gemini-b); agy reads that home on its own.
 
 const codexStartTemplate = `#!/bin/bash
 # Start Codex for the agent home HOME_VALUE (written by slack-mcp-server setup).
@@ -215,10 +216,18 @@ var repoRootLine = regexp.MustCompile(`(?m)^export (?:REPO_ROOT|PROJECT_ROOT)=(.
 // one shell word, whose quoted parts may span lines.
 var defaultArgsLine = regexp.MustCompile(`(?m)^(?:CLAUDE|CODEX|AGY)_ARGS=((?:'[^']*'|"(?:[^"\\]|\\.)*"|\\.|[^\s#'"\\])*)`)
 
-// startScriptName is the start script's file name for a home.
-func startScriptName(home string) string {
+// legacyAgyScript is the agy home's script name before it was named after
+// the bot, and still its name when the bot isn't known.
+const legacyAgyScript = "start-agy"
+
+// startScriptName is the start script's file name for a home: the home's
+// folder name, or for agy's home (always ~/.gemini) its bot's name.
+func startScriptName(home, bot string) string {
 	if filepath.Base(home) == agyDir {
-		return "start-agy"
+		if bot == "" {
+			return legacyAgyScript
+		}
+		return "start-" + bot
 	}
 	return "start-" + strings.TrimPrefix(filepath.Base(home), ".")
 }
@@ -230,7 +239,7 @@ func startScriptName(home string) string {
 // without CLAUDE_CONFIG_DIR, as setup registers its MCP server: set to
 // ~/.claude, Claude Code would read ~/.claude/.claude.json instead of
 // ~/.claude.json.
-func renderStartScript(typ, home, userHome, repoRoot, defaultArgs string) []byte {
+func renderStartScript(typ, home, bot, userHome, repoRoot, defaultArgs string) []byte {
 	tmpl := codexStartTemplate
 	switch typ {
 	case TypeClaude:
@@ -245,7 +254,7 @@ func renderStartScript(typ, home, userHome, repoRoot, defaultArgs string) []byte
 	tmpl = strings.Replace(tmpl, "CLAUDE_CONFIG_LINE", configLine, 1)
 	s := strings.NewReplacer(
 		"HOME_VALUE", home,
-		"SCRIPT_NAME", startScriptName(home),
+		"SCRIPT_NAME", startScriptName(home, bot),
 		"HOME_QUOTED", singleQuote(home),
 		"REPO_ROOT_VALUE", repoRoot,
 		"DEFAULT_ARGS_VALUE", defaultArgs,
@@ -257,8 +266,17 @@ func renderStartScript(typ, home, userHome, repoRoot, defaultArgs string) []byte
 func singleQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
 
 // startScriptPath is where the home's start script goes: next to bin.
-func startScriptPath(bin, home string) string {
-	return filepath.Join(filepath.Dir(bin), startScriptName(home))
+func startScriptPath(bin, home, bot string) string {
+	return filepath.Join(filepath.Dir(bin), startScriptName(home, bot))
+}
+
+// legacyStartScript is the agy home's start-agy script when the home's
+// script now has another name (its bot's), else "".
+func legacyStartScript(bin, home, bot string) string {
+	if filepath.Base(home) != agyDir || startScriptName(home, bot) == legacyAgyScript {
+		return ""
+	}
+	return filepath.Join(filepath.Dir(bin), legacyAgyScript)
 }
 
 // currentRepoRoot returns the raw REPO_ROOT text of the script at
@@ -304,18 +322,38 @@ func displayRepoRoot(raw string) string {
 // (none for a new script); its default arguments are always kept. A replaced script is backed up into backupDir,
 // not beside it, so no backups pile up on PATH. It returns the script's path
 // and whether it changed.
-func installStartScript(typ, home, userHome, bin string, root *string, backupDir string, now time.Time) (string, bool, error) {
-	path := startScriptPath(bin, home)
+//
+// agy's script is named after its bot. An earlier start-agy is renamed: the
+// new script takes its REPO_ROOT and default arguments, and start-agy goes
+// to backupDir.
+func installStartScript(typ, home, bot, userHome, bin string, root *string, backupDir string, now time.Time) (string, bool, error) {
+	path := startScriptPath(bin, home, bot)
+	from := path // the script whose settings are kept
+	legacy := legacyStartScript(bin, home, bot)
+	if legacy != "" && !exists(path) && exists(legacy) {
+		from = legacy
+	}
 	repoRoot := "''"
 	if root != nil {
 		repoRoot = *root
-	} else if raw, _ := currentRepoRoot(path); raw != "" {
+	} else if raw, _ := currentRepoRoot(from); raw != "" {
 		repoRoot = raw
 	}
-	defaultArgs := currentDefaultArgs(path)
+	defaultArgs := currentDefaultArgs(from)
 	if defaultArgs == "" {
 		defaultArgs = "''"
 	}
-	changed, err := replaceFileBackupIn(path, renderStartScript(typ, home, userHome, repoRoot, defaultArgs), 0o755, backupDir, now)
-	return path, changed, err
+	changed, err := replaceFileBackupIn(path, renderStartScript(typ, home, bot, userHome, repoRoot, defaultArgs), 0o755, backupDir, now)
+	if err != nil || legacy == "" || !exists(legacy) {
+		return path, changed, err
+	}
+	if backupDir == "" {
+		_, err = backup(legacy, now)
+	} else {
+		_, err = backupInto(legacy, backupDir, 0o600, now)
+	}
+	if err != nil {
+		return path, changed, err
+	}
+	return path, true, os.Remove(legacy)
 }
