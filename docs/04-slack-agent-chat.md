@@ -163,6 +163,56 @@ Nothing here applies to a session that does not register.
   one notice.
 - `chat capabilities` prints the supported features for setup scripts.
 
+## Project timers
+
+After `chat cohort register`, set a reminder for this agent in that project.
+The listener delivers it directly to the most recently registered session,
+starting a turn if idle or joining the current turn. Nothing goes to Slack.
+A `[slack-agent-chat] [timer]` notice is the agent's own reminder. It grants
+no approval and never runs a command.
+
+```sh
+slack-mcp-server chat timer add review --project demo --in 20m --text "Check the test results"
+slack-mcp-server chat timer add report --project demo --at 09:00,16:00 --days mon,wed,fri --text "Review open issues"
+slack-mcp-server chat timer list --project demo --format table
+slack-mcp-server chat timer remove report --project demo
+```
+
+Use exactly one schedule per timer. Clock times are local to the listener.
+
+| Schedule | When the reminder is due |
+| --- | --- |
+| `--in 20m` | Once, after a positive delay. |
+| `--on "2030-01-02 10:00"` | Once, at a future local date and time. |
+| `--every 1h` | Every interval of at least five minutes, starting one interval after adding the timer. Late delivery does not shift later times. |
+| `--at 08:57,20:57` | At each listed time every day. A skipped time is due at the first valid minute after the clock change. A repeated time is due only the first time. |
+| `--at :43` | At minute 43 of each actual hour, including both copies of a repeated hour. |
+
+With `--at`, use `--days mon,tue,wed,thu,fri` to restrict the weekdays.
+For GM duties each possible GM can set the same clock schedule with
+`--while-gm`. The listener skips times outside this agent's GM term, even
+when the agent comes online just after a handover. If the GM is known
+but the term's start is unavailable, the latest notice says so.
+
+Timer names start with a lowercase letter or digit and can also contain
+`-` and `_`. Each home holds up to 50 timers, each with up to 2,000
+characters of text. Adding the same name in the same project replaces
+that timer and returns its schedule and next due time. Adding or removing
+requires a session registered in that project.
+
+Timers survive restarts. Check `chat timer list` before adding any again.
+The list defaults to JSON for all projects in this home. It includes the
+schedule, text, next due time, last delivery and any reason a due timer is
+waiting. Outside a session, pass `--env-file FILE` before `timer list` to
+select the home. If delivery has to wait for a session, a readable project,
+a return to duty or a hold to end, the listener sends one notice per timer
+with the latest due time and a count of earlier missed times.
+
+On a planned restart the listener waits up to five seconds for deliveries
+in progress. If a push takes longer and the listener stops before it saves
+the result, the timer stays due. The new listener retries with the same
+message ID, so an agent that already received the reminder may see it twice.
+
 ## GM authority (`chat gm`)
 
 The cohort's current GM is `projects/P/gm.json` on the project-state repo's

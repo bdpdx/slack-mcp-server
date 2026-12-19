@@ -57,6 +57,8 @@ type Listener struct {
 	// listener is not run as a daemon.
 	Stop func()
 
+	timerMu       sync.Mutex // serializes timer ticks, independent of control operations
+	timerMarks    timerFile  // advances awaiting a successful save (under timerMu)
 	mu            sync.Mutex
 	state         *State
 	repeats       *RepeatFilter
@@ -1236,6 +1238,8 @@ func (l *Listener) HasSubscriptions() bool {
 // subscription is recorded; recovery delivery continues in the background.
 func (l *Listener) Control(ctx context.Context, req ControlRequest) ControlResponse {
 	switch req.Op {
+	case "timer":
+		return l.timerControl(ctx, req)
 	case "subscribe":
 		if err := validateSubscription(req.Subscription); err != nil {
 			return ControlResponse{Error: err.Error()}

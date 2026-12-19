@@ -169,6 +169,20 @@ func RunListener(ctx context.Context, home Home, log *zap.Logger) error {
 		}
 	}()
 
+	// A slow push must not delay the Slack event loop or cohort checks.
+	go func() {
+		tick := time.NewTicker(cohortInterval)
+		defer tick.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-tick.C:
+				l.timerTick(ctx)
+			}
+		}
+	}()
+
 	var retrying atomic.Bool // a RetryBacklogs pass is running
 	go func() {
 		idleSince, lastSweep, lastCohort := time.Now(), time.Now(), time.Now()
