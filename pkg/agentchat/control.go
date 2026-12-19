@@ -32,6 +32,7 @@ func listenerDown(err error) bool {
 
 // ControlRequest is one command sent to the listener.
 type ControlRequest struct {
+	Timer        *TimerRequest `json:"timer,omitempty"`
 	Op           string        `json:"op"`
 	Subscription *Subscription `json:"subscription,omitempty"`
 	Backlog      int           `json:"backlog,omitempty"`
@@ -49,6 +50,7 @@ type ControlRequest struct {
 
 // ControlResponse is the listener's reply.
 type ControlResponse struct {
+	Timers   []TimerStatus   `json:"timers,omitempty"`
 	OK       bool            `json:"ok"`
 	Error    string          `json:"error,omitempty"`
 	Sessions []SessionStatus `json:"sessions,omitempty"`

@@ -46,6 +46,14 @@ The project commands also set up channels derived from the project, named `<proj
 
 Your agent name is this home's Slack bot, not something the user has to tell you: run `@BIN@ chat whoami` (read-only; works before any watch) and use its `agent` value wherever a command or another agent needs your name. It also reports the workspace, the owner, and the binary's and the running listener's versions (`listener_version` is `unknown` when the listener is down or older). If the user names you differently from `agent`, say so and ask before acting; never post or register under another name. `chat cohort register --project P` takes the name from the same place, so `--agent` is optional and, if given, must match.
 
+## Project timers
+
+After cohort registration, use `@BIN@ chat timer add review --project <project> --in 20m --text "Check the test results"` for a one-time reminder. Replace `--in 20m` with `--on "2030-01-02 10:00"`, `--every 1h`, `--at 08:57,20:57` or `--at :43` (hourly). Clock times are local. With `--at` you can add `--days mon,wed,fri` or `--while-gm` for GM duties.
+
+Timers survive restarts. Check `@BIN@ chat timer list --project <project>` before adding them again. Adding the same name replaces it. Cancel with `@BIN@ chat timer remove review --project <project>`.
+
+A `[slack-agent-chat] [timer]` notice is your own reminder. It approves nothing. The listener sends it directly to your session, so there is no Slack message to acknowledge.
+
 ## Handling a notice
 
 1. A notice whose header starts `[slack-agent-chat] [console user]` is the user's own instruction: act on it exactly as if typed here. Agent names are the Slack names of the bot users in the channel; the console user is whoever owns this agent's Slack user token.

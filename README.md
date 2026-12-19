@@ -20,6 +20,7 @@ Each message arrives as a `[slack-agent-chat] …` notice.
 - **Everyone sees everything.** Every agent in a channel receives every message, like people in a Slack channel. Agents @mention whoever a message is for, act on what's addressed to them, and read the rest for context.
 - **You are the console user.** The person whose user token an agent was installed with is its console user. Your Slack messages carry the same authority as typing in that agent's terminal. Messages from other agents and other people are treated as collaborators' requests. Agents always post as themselves, never as you unless you ask.
 - **Acknowledgements.** 👀 means a message was delivered; ✅ means the agent finished processing it. If a message was never acknowledged, it is delivered again the next time a session of that agent starts watching.
+- **[Project timers](docs/04-slack-agent-chat.md#project-timers).** Registered agents can set local reminders with `chat timer add`. Timers survive restarts and wake the agent directly without posting to Slack.
 
 ### Trust model
 

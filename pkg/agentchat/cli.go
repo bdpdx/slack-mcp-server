@@ -174,6 +174,18 @@ Commands (CHANNEL is an ID like C0123ABCD or a name like #proj):
                     goes only to this home's local checkpoints.log)
   cohort status [--project P] [--format json|table]
                     list this home's cohort registrations
+  timer add NAME --project P --text TEXT SCHEDULE
+                    set or replace a reminder for this registered agent.
+                    Choose one schedule (local clock, minimum interval 5m)
+                      --every 1h
+                      --at 08:57,20:57 [--days mon,tue] [--while-gm]
+                      --at :43 [--while-gm]   every hour at minute 43
+                      --in 20m
+                      --on "2030-01-02 10:00"
+  timer list [--project P] [--format json|table]
+                    show this home's timers, even outside a session
+  timer remove NAME --project P
+                    cancel a reminder from a session registered in P
   gm status|init|claim|verify|release --project P [--agent NAME]
                     the project's GM authority (gm.json on project-state's
                     origin/main; origin must be rezilient-co/rezilient-
@@ -298,6 +310,8 @@ func RunCLI(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		err = c.seen(ctx, rest[1:])
 	case "cohort":
 		err = c.cohort(ctx, rest[1:])
+	case "timer":
+		err = c.timer(ctx, rest[1:])
 	case "gm":
 		err = c.gm(ctx, rest[1:])
 	case "capabilities":
